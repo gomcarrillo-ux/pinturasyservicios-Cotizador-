@@ -4,6 +4,13 @@ const $ = (id) => document.getElementById(id);
 const fmt = (n) =>
   n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+/* Precio unitario: 2 decimales, y hasta 4 si el precio los tiene (así cantidad x precio cuadra a la vista) */
+const fmtPrecio = (n) =>
+  n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+
+/* Redondeo a centavos: subtotal, IVA y total siempre suman exacto en pantalla y en el PDF */
+const r2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+
 function getSimboloMoneda() {
   return $('moneda').value === 'NIO' ? 'C$' : '$';
 }
@@ -79,9 +86,9 @@ function leerNumeros() {
   const precio = parseFloat($('precio').value) || 0;
   const ivaPct = Math.min(Math.max(parseFloat($('iva_porcentaje').value) || 0, 0), 100);
 
-  const subtotal = global ? precio : area * precio;
-  const iva = subtotal * (ivaPct / 100);
-  return { global, unidad, area, precio, ivaPct, subtotal, iva, total: subtotal + iva };
+  const subtotal = r2(global ? precio : area * precio);
+  const iva = r2(subtotal * (ivaPct / 100));
+  return { global, unidad, area, precio, ivaPct, subtotal, iva, total: r2(subtotal + iva) };
 }
 
 function calcular() {
@@ -149,8 +156,25 @@ async function asegurarJsPDF() {
   }
 }
 
+/* Fuente del PDF: la incrustada (js/fuente.js); si no estuviera, Helvetica estándar */
+PDF.fuente = 'helvetica';
+
+function registrarFuente(doc) {
+  PDF.fuente = 'helvetica';
+  if (!(window.FUENTE_REGULAR && window.FUENTE_BOLD)) return;
+  try {
+    doc.addFileToVFS('Cotizador-Regular.ttf', window.FUENTE_REGULAR);
+    doc.addFont('Cotizador-Regular.ttf', 'Cotizador', 'normal');
+    doc.addFileToVFS('Cotizador-Bold.ttf', window.FUENTE_BOLD);
+    doc.addFont('Cotizador-Bold.ttf', 'Cotizador', 'bold');
+    PDF.fuente = 'Cotizador';
+  } catch (e) {
+    console.warn('No se pudo cargar la fuente incrustada; se usa Helvetica', e);
+  }
+}
+
 function estilo(doc, st, size, color) {
-  doc.setFont('helvetica', st);
+  doc.setFont(PDF.fuente, st);
   doc.setFontSize(size);
   doc.setTextColor(color[0], color[1], color[2]);
 }
@@ -424,6 +448,16 @@ function dibujarPies(doc) {
   }
 }
 
+/* Nombre de archivo seguro: sin tildes ni símbolos ("Juan Pérez" -> "Juan_Perez") */
+function nombreArchivo(texto) {
+  const limpio = texto
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 40);
+  return limpio || 'Cliente';
+}
+
 /* Reúne los datos del formulario ya listos para escribir en el PDF */
 function reunirDatos() {
   const { global, unidad, area, precio, ivaPct, subtotal, iva, total } = leerNumeros();
@@ -440,13 +474,13 @@ function reunirDatos() {
     areaTexto = 'Global';
     precioTexto = `${sim} ${fmt(precio)}`;
   } else {
-    areaTexto = `${area.toLocaleString('en-US', { maximumFractionDigits: 2 })} ${unidad}`;
-    precioTexto = `${sim} ${fmt(precio)} / ${unidad}`;
+    areaTexto = `${area.toLocaleString('en-US', { maximumFractionDigits: 4 })} ${unidad}`;
+    precioTexto = `${sim} ${fmtPrecio(precio)} / ${unidad}`;
   }
 
   return {
     clienteRaw,
-    fileName: `Cotizacion_${clienteRaw.replace(/[^a-zA-Z0-9_-]/g, '_')}_${dd}-${mm}-${yyyy}.pdf`,
+    fileName: `Cotizacion_${nombreArchivo(clienteRaw)}_${dd}-${mm}-${yyyy}.pdf`,
     fecha,
     codigo: `PyS-${yyyy}${mm}${dd}-${dosDigitos(hoy.getHours())}${dosDigitos(hoy.getMinutes())}`,
     cliente: limpiar(clienteRaw),
@@ -474,7 +508,8 @@ function dosDigitos(n) {
 function construirPdf() {
   const d = reunirDatos();
   const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({ unit: 'mm', format: 'letter', orientation: 'portrait' });
+  const doc = new jsPDF({ unit: 'mm', format: 'letter', orientation: 'portrait', compress: true });
+  registrarFuente(doc);
 
   let y = dibujarEncabezado(doc, d);
   y = dibujarInfo(doc, d, y);

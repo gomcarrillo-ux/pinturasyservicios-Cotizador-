@@ -1,6 +1,6 @@
 /* Service worker: la app abre sin internet y se actualiza sola cuando hay conexión */
-const CACHE = 'cotizador-v1';
-const BASE = ['./', 'index.html', 'css/cotizador.css', 'js/cotizador.js', 'js/logo-data.js',
+const CACHE = 'cotizador-v2';
+const BASE = ['./', 'index.html', 'css/cotizador.css', 'js/cotizador.js', 'js/logo-data.js', 'js/jspdf.umd.min.js', 'js/fuente.js',
               'static/logo.png', 'static/fondo.jpg', 'static/icon.png', 'manifest.json'];
 
 self.addEventListener('install', (e) => {
